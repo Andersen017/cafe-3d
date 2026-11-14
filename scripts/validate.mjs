@@ -56,11 +56,37 @@ check('Catalogue references and quantities; D22 placed, three unassigned units r
   for(const id of ['equipment.softener.D19','equipment.magnetic-holder'])assert.equal(c(id).placedIds.length,0);
   assert.equal(data.catalog.reduce((n,c)=>n+c.unplacedQuantity,0),3);assert.equal(c('equipment.K5').quantity,2);
 });
-check('R08 preserves all 1177 cafe elements from R07, room layout, TX catalogue and walk obstacles',()=>{
-  const source=data.elements.filter(e=>!e.id.startsWith('r08.')&&!e.id.startsWith('r10.')&&e.id!=='env.site-001');
+check('R15 preserves historical geometry outside the explicit issued-AR window update; catalogue and walk remain unchanged',()=>{
+  const source=data.elements.filter(e=>!e.id.startsWith('issue.')&&!e.id.startsWith('r08.')&&!e.id.startsWith('r10.')&&e.id!=='env.site-001');
   const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-  assert.equal(source.length,1177);assert.equal(data.elements.length,1186);
-  assert.equal(hash(source.map(e=>[e.id,e.layer,e.variant||'common',e.geometry])),'6ace522dbc31dfc3a420e6616a7ec4a20dd7ab17c44a715844f30a7740b4c795');
+  assert.equal(source.length,1177);assert.equal(data.elements.filter(e=>!e.id.startsWith('issue.')).length,1186);
+  const historicalLayer=e=>['ar.floors-002','ar.floors-003'].includes(e.id)&&e.layer==='gp.works'?'ar.floors':e.layer;
+  // Explicit source-audited whitelist: five windows, their reveals and adjacent wall pieces,
+  // plus the already conditional structural visual opening. Raw factory geometry is excluded.
+  const arChanged=new Set(['ar.glazing-004','ar.glazing-012','ar.glazing-013','ar.glazing-016','ar.glazing-017',
+    'finish.r03.reveal.ar.glazing-004','finish.r03.reveal.ar.glazing-012','finish.r03.reveal.ar.glazing-013',
+    'finish.r04.reveal.ar.glazing-016','finish.r04.reveal.ar.glazing-017',
+    'r05.coord.km-С3-01','r05.coord.km-С3-02','r05.coord.lstk-walls','r06.infill.lstk-walls']);
+  for(const layer of ['core','inner','outer']){
+    for(const suffix of ['','-lstk']){
+      for(const cut of ['','-r04-1','-r04-2','-r04-3'])arChanged.add(`ar.walls.${layer}-005${suffix}${cut}`);
+      for(const number of ['008','029','032'])arChanged.add(`ar.walls.${layer}-${number}${suffix}`);
+    }
+  }
+  for(const v of ['km','lstk']){
+    for(const cut of ['','-r04-1'])arChanged.add(`finish.r03.${v}.front.joint-5-2${cut}`);
+    for(const cut of ['','-r04-1','-r04-2','-r04-3'])arChanged.add(`finish.r03.${v}.front.panel-5${cut}`);
+    for(const [face,n] of [['front',8],['right',4],['right',7]])arChanged.add(`finish.r03.${v}.${face}.panel-${n}`);
+    for(const part of ['header','left','right','sill'])arChanged.add(`r05.${v}.coord.${part}`);
+  }
+  for(let i=6;i<=12;i++)arChanged.add('ar.doors-'+String(i).padStart(3,'0'));
+  for(let i=17;i<=23;i++)arChanged.add('ar.partitions-'+String(i).padStart(3,'0'));
+  assert.equal(arChanged.size,96);
+  const sortRows=rows=>rows.sort((a,b)=>a[0].localeCompare(b[0],'en'));
+  const unchanged=source.filter(e=>!arChanged.has(e.id));assert.equal(unchanged.length,1081);
+  assert.equal(hash(sortRows(unchanged.map(e=>[e.id,historicalLayer(e),e.variant||'common',e.geometry]))),'55399d44edfa9dd7ddfc3c68786321244ed124ce37d103247b280064b0e2ba7e');
+  const changed=source.filter(e=>arChanged.has(e.id));assert.equal(changed.length,96);
+  assert.equal(hash(sortRows(changed.map(e=>[e.id,e.geometry]))),'e057eaa72c987b865f574ba06d76549963fa918650ad21e8005b0276e58f85c8');
   assert.equal(hash([data.catalog,data.rooms]),'287ae3bcdcb27ec07fb140be933eff50d4f1b0f49263ec23355f34d4e4e492b7');
   assert.equal(hash(data.walk),'1c3af0a3de0671b6fc88c064b3a173c6cbb31305f8748e9685a3f01cfd87909b');
 });
@@ -74,7 +100,7 @@ check('Axis 2 corner is closed in every wall layer and both assemblies; two smal
       const walls=es.filter(e=>e.layer==='ar.walls.'+layer&&e.geometry.center[0]>10.5);
       for(const z of [-.05,-.5,-.909,-1.4,-1.8])for(const y of [.2,.9,1.65,2.15,2.8,3,3.3])assert(walls.some(e=>covers(e,y,z)),`${v} ${layer} ${y} ${z}`);
       for(const id of ['ar.glazing-012','ar.glazing-013']){
-        const window=es.find(e=>e.id===id);assert(window);assert(Math.abs(window.geometry.width-.6)<1e-9);assert(Math.abs(window.geometry.height-.55)<1e-9);
+        const window=es.find(e=>e.id===id);assert(window);assert(Math.abs(window.geometry.width-.6)<1e-9);assert(Math.abs(window.geometry.height-.5)<1e-9);
         assert(!walls.some(e=>covers(e,window.geometry.center[1],window.geometry.center[2])));
       }
     }
@@ -246,7 +272,7 @@ check('Exported GLB independently loads with all layers and element IDs',()=>{
   const layerIds=new Set(),ids=new Set();let meshes=0;
   gltf.scene.traverse(o=>{if(o.userData.layerId&&!o.userData.elementId)layerIds.add(o.userData.layerId);if(o.userData.elementId){ids.add(o.userData.elementId);assert.equal(o.userData.variant,data.elements.find(e=>e.id===o.userData.elementId).variant||'common');}if(o.isMesh){meshes++;for(const a of ['position','normal'])for(const n of o.geometry.attributes[a].array)assert(Number.isFinite(n));}});
   assert.equal(layerIds.size,data.layers.length);assert.equal(ids.size,data.elements.length);assert(meshes>data.elements.length);
-  const cafe=new THREE.Box3();gltf.scene.traverse(o=>{if(o.userData.elementId&&!o.userData.layerId.startsWith('env.'))cafe.expandByObject(o);});assert(Math.abs(cafe.max.y-5.05)<1e-5);assert(cafe.min.z<-16.6);
+  const cafe=new THREE.Box3();gltf.scene.traverse(o=>{if(o.userData.elementId&&!o.userData.elementId.startsWith('issue.')&&!o.userData.layerId.startsWith('env.'))cafe.expandByObject(o);});assert(Math.abs(cafe.max.y-5.05)<1e-5);assert(cafe.min.z<-16.6);
   const b=new THREE.Box3().setFromObject(gltf.scene);assert(b.max.y>=16.3-1e-5&&b.max.y<19);assert(b.min.z<-55.5);assert.equal(b.min.x,-24);assert.equal(b.max.x,104);
 });
 check('Four blueprint context layers are common to both variants and retain original CMM placement',()=>{
@@ -260,9 +286,9 @@ check('Four blueprint context layers are common to both variants and retain orig
   const x=Math.min(...buildings[0].points.map(p=>p[0]));assert(Math.abs(x-27.3334)<1e-4);
   assert(!data.context.elevationsAreSurveyed);assert(!data.context.treesAreInventory);assert.equal(data.context.excludedExistingCheckpoint,'1E1E');
 });
-const contextStats={meshes:0,lines:0,triangles:0,segments:0,geometryBytes:0,glbIncreaseBytes:bytes.length-25760552};
+const contextStats={meshes:0,lines:0,triangles:0,segments:0,geometryBytes:0};
 check('Blueprint context stays within the 2 MB budget without textures, lights or shadow passes',()=>{
-  assert(contextStats.glbIncreaseBytes>0&&contextStats.glbIncreaseBytes<=data.context.geometryBudgetBytes);
+  // R15 adds engineering independently: the full GLB delta is not a context-only metric.
   gltf.scene.traverse(o=>{if(!o.userData.context)return;assert(!o.isLight);if(!o.geometry)return;
     assert(!o.material.map&&!o.material.normalMap&&!o.material.roughnessMap);assert(!o.castShadow);
     const g=o.geometry;contextStats.geometryBytes+=Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(g.index?.array.byteLength||0);
@@ -276,8 +302,10 @@ check('Scenery layers stay common to both variants, with unchanged cafe layer co
     const layer=data.layers.find(l=>l.id===id);assert(layer?.defaultVisible);assert(!layer.variant);
     for(const e of data.elements.filter(e=>e.layer===id)){assert.equal(e.status,'schematic');assert(!e.variant);}
   }
-  const original=data.elements.filter(e=>!e.id.startsWith('r10.'));
-  assert.equal(original.length,1182);assert.equal(data.layers.length,41);
+  const original=data.elements.filter(e=>!e.id.startsWith('issue.')&&!e.id.startsWith('r10.'));
+  assert.equal(original.length,1182);
+  const historicLayerIds=new Set(original.map(e=>['ar.floors-002','ar.floors-003'].includes(e.id)?'ar.floors':e.layer));
+  assert.equal(historicLayerIds.size,38); // plus the three R10 scenery layers
   const sky=data.elements.find(e=>e.layer==='env.sky').geometry;assert.equal(sky.clouds.length,3);
   assert.equal(data.elements.filter(e=>e.geometry.motion?.kind==='car').length,1);
   const celestial=[];gltf.scene.traverse(o=>{if(o.userData.skyMode)celestial.push(o.userData.skyMode);});assert.deepEqual(celestial.sort(),['day','evening']);
@@ -396,7 +424,7 @@ check('Source profiles stay byte-identical; separated infill and frame form a lo
       assert(maxX<=a+1e-6||minX>=c-1e-6||maxY<=b+1e-6||minY>=d-1e-6,'infill crosses the new window');
       area+=Math.abs((ps[1][0]-ps[0][0])*(ps[2][1]-ps[0][1])-(ps[1][1]-ps[0][1])*(ps[2][0]-ps[0][0]))/2;
     }
-    assert(Math.abs(area-2*((6.165-3.185)*3.88-.6*.55))<1e-5);
+    assert(Math.abs(area-2*((6.165-3.185)*3.88-.6*.5))<1e-5);
   }
   const layer=data.layers.find(l=>l.id==='ar.lstk.infill');assert(layer.defaultVisible);assert.equal(layer.variant,'lstk');assert(!variantById(data,'lstk').frameLayers.includes(layer.id));
 });
@@ -425,15 +453,28 @@ check('Bare LSTK walls are open between studs; toggled infill closes the same lo
     assert.equal(ray.intersectObject(wall,true).length,0,`wall infill remains at ${x}`);assert(ray.intersectObjects(fill,true).length>0,`missing separated infill at ${x}`);
   }
 });
-check('New window has frame top +2.150 and glass top +2.100, coordinated with the selected assembly',()=>{
+check('Issued AR windows are 600 × 500, sill +1.650; utility window centre is 4.750 in both assemblies',()=>{
+  for(let i=6;i<=12;i++){
+    const e=data.elements.find(e=>e.id==='ar.doors-'+String(i).padStart(3,'0'));
+    assert(Math.abs(e.geometry.height-2.25)<1e-8);assert(Math.abs(e.geometry.center[1]-1.125)<1e-8);
+    const header=data.elements.find(e=>e.id==='ar.partitions-'+String(i+11).padStart(3,'0'));
+    assert(Math.abs(header.geometry.center[1]-header.geometry.size[1]/2-2.25)<1e-8);
+  }
+  for(const id of ['ar.glazing-004','ar.glazing-012','ar.glazing-013','ar.glazing-016','ar.glazing-017']){
+    const e=data.elements.find(e=>e.id===id),g=e.geometry;
+    assert(Math.abs(g.width-.6)<1e-8);assert(Math.abs(g.height-.5)<1e-8);assert(Math.abs(g.center[1]-1.9)<1e-8);
+    let o;gltf.scene.traverse(a=>{if(a.userData.elementId===id)o=a;});assert(o);
+    const bounds=new THREE.Box3().setFromObject(o);
+    assert(Math.abs(bounds.min.y-1.65)<1e-6);assert(Math.abs(bounds.max.y-2.15)<1e-6);
+  }
   for(const v of ['km','lstk']){
     const es=includedElements(data,v);
     const e=es.find(e=>['ar.glazing-016','ar.glazing-017'].includes(e.id));assert(e);const g=e.geometry;assert.equal(g.frameWidth,.05);assert.equal(e.variant,v);
-    assert.equal(g.center[0],4.7);
+    assert.equal(g.center[0],4.75);
     let o;gltf.scene.traverse(a=>{if(a.userData.elementId===e.id)o=a;});assert(o);
     const glass=o.children.find(o=>o.isMesh&&o.material.name==='glass');assert(glass);
     const glassBounds=new THREE.Box3().setFromObject(glass),bounds=new THREE.Box3().setFromObject(o);
-    assert(Math.abs(bounds.max.y-2.15)<1e-6);assert(Math.abs(bounds.min.y-1.6)<1e-6);assert(Math.abs(glassBounds.max.y-2.1)<1e-6);
+    assert(Math.abs(bounds.max.y-2.15)<1e-6);assert(Math.abs(bounds.min.y-1.65)<1e-6);assert(Math.abs(glassBounds.max.y-2.1)<1e-6);
     for(const layer of ['ar.walls.core','ar.walls.outer','ar.walls.inner','design.exterior']){
       for(const x of [g.center[0]-.25,g.center[0],g.center[0]+.25])for(const y of [1.651,1.875,2.099]){
         assert(!es.some(e=>{const a=e.geometry;if(e.layer!==layer||a.type!=='box'||(a.rotation||0)!==0||Math.abs(a.center[2])>.2)return false;
@@ -450,7 +491,7 @@ check('Architectural window stays fixed; temporary display clears it while origi
     const frameIds=new Set(es.filter(e=>(v==='lstk'?e.id==='lstk-walls':e.layer==='km.reference')&&!replaced.has(e.id)||e.layer==='coordination.window').map(e=>e.id));
     const frame=[],original=[];gltf.scene.traverse(o=>{if(frameIds.has(o.userData.elementId))frame.push(o);if(replaced.has(o.userData.elementId))original.push(o);});assert(frame.length);assert(original.length);
     let originalHits=0;
-    for(const x of [-.249,-.12,0,.12,.249])for(const y of [1.66,1.875,2.09]){
+    for(const x of [-.249,-.12,0,.12,.20,.22,.249])for(const y of [1.66,1.875,2.09]){
       ray.set(new THREE.Vector3(window.geometry.center[0]+x,y,.2),new THREE.Vector3(0,0,-1));
       assert.equal(ray.intersectObjects(frame,true).length,0,`${v}: provisional display crosses glazing at ${x},${y}`);
       originalHits+=ray.intersectObjects(original,true).length;

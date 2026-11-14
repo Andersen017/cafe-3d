@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R14-20261020';
-import {elementInVariant,variantById} from './scripts/variants.mjs?v=R14-20261020';
-import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R14-20261020';
-import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R14-20261020';
+import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R15-20261114';
+import {elementInVariant,variantById} from './scripts/variants.mjs?v=R15-20261114';
+import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R15-20261114';
+import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R15-20261114';
 
 const $=id=>document.getElementById(id);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,7 +42,7 @@ function applyVariant(){
 function setVariant(id){
   activeVariant=variantById(data,id).id;applyVariant();
   for(const l of data.layers.filter(l=>l.variant))layers.get(l.id).visible=l.variant===activeVariant && l.defaultVisible;
-  if(activeView==='frame')setView('frame');else{updateLayerUI();viewUI();}
+  if(['frame','engineering','underground'].includes(activeView))setView(activeView);else{updateLayerUI();viewUI();}
   $('selection').hidden=true;selected=null;
   for(const input of document.querySelectorAll('input[name="construction-variant"]'))input.checked=input.value===activeVariant;
   const url=new URL(location.href);url.searchParams.set('variant',activeVariant);history.replaceState(null,'',url);
@@ -97,10 +97,27 @@ function updateLayerUI(){
     const l=data.layers.find(l=>l.id===row.dataset.layerRow);row.hidden=!!l.variant&&l.variant!==activeVariant;
     row.querySelector('.layer-count').textContent=data.elements.filter(e=>e.layer===l.id&&elementInVariant(e,activeVariant)).length;
   }
-  $('engineering-legend').hidden=!['em.points','vk.water','vk.sewage'].some(id=>layers.get(id)?.visible);
-  for(const [i,id] of ['em.points','vk.water','vk.sewage'].entries())$('engineering-legend').children[i].hidden=!layers.get(id)?.visible;
+  updateEngineeringLegend();
   const count=data.elements.filter(e=>elementInVariant(e,activeVariant)&&layers.get(e.layer)?.visible&&!hiddenElements.has(e.id)).length;
   $('visible-count').textContent=count+' элементов на экране';
+}
+function updateEngineeringLegend(){
+  const entries=[
+    ['Холодная вода','#157dd3',['vk.cold','nvk.water','vk.water']],
+    ['Горячая / тёплая вода','#e95440',['vk.hot','vk.warm']],
+    ['Канализация','#986533',['vk.drain','nvk.sewer','vk.sewage']],
+    ['Ливневая / конденсат','#258d81',['nvk.storm','gp.drains','ov.drain']],
+    ['Приток','#e97c42',['ov.supply']],['Вытяжка','#568bc1',['ov.extract']],
+    ['Кондиционирование','#aa64bc',['ov.cool','ov.plant']],
+    ['АПС / СОУЭ','#d64949',['aps.devices','aps.cables','soue.devices','soue.cables']],
+    ['СКС','#8a76c5',['sks.devices','sks.cables']],
+    ['Существующие сети','#b080b7',['nvk.existing']],
+    ['Увязка','#f23c77',['coordination.issues']]
+  ].filter(([, , ids])=>ids.some(id=>layers.get(id)?.visible));
+  const legend=$('engineering-legend');legend.hidden=!entries.length;
+  const key=entries.map(e=>e[0]).join('|');if(legend.dataset.entries===key)return;
+  legend.dataset.entries=key;legend.replaceChildren();
+  for(const [name,color] of entries){const item=document.createElement('span'),dot=document.createElement('i');dot.style.backgroundColor=color;item.append(dot,document.createTextNode(name));legend.append(item);}
 }
 function updateContextButtons(){
   const ids=contextLayers(),count=ids.filter(l=>layers.get(l.id)?.visible).length;
@@ -133,7 +150,14 @@ function syncCoordination(){
   for(const e of data.elements.filter(e=>e.followsLayer)){
     const o=elementObjects.get(e.id);if(o)o.visible=elementInVariant(e,activeVariant)&&!!layers.get(e.followsLayer)?.visible&&!hiddenElements.has(e.id)&&(!e.replaces||!hiddenElements.has(e.replaces));
   }
-  const note=$('coordination-notice');if(note)note.textContent=activeView==='site'?'Окружение по ЦММ · высоты и озеленение условные':enabled?'Каркас у окна — временная увязка · ожидается Direct Invest':'Исходный каркас · показаны пересечения с окном по АГО';
+  const note=$('coordination-notice');
+  if(note){
+    const conflicts=data.coordinationChecks?.length||0;
+    note.textContent=layers.get('coordination.issues')?.visible&&conflicts?`Увязка разделов: ${conflicts} расхождений. Выберите розовый участок для пояснения.`:
+      activeView==='underground'?'Покрытия скрыты · существующие сети: глубины без исходных отметок условные':
+      activeView==='engineering'?'Трассы по выпуску · условные данные отмечены в карточках':
+      activeView==='site'?'Окружение по ЦММ · высоты и озеленение условные':enabled?'Каркас у окна — временная увязка · ожидается Direct Invest':'Исходный каркас · показаны пересечения с окном по АГО';
+  }
 }
 function refreshFacadeLights(){
   if(!camera)return;
@@ -221,7 +245,7 @@ function cameraView(position,lookAt,useOrtho=false){
   if(!useOrtho&&!walk){const aspect=$('viewport').clientWidth/$('viewport').clientHeight;framingFactor=Math.max(1,.82/aspect);const focus=new THREE.Vector3().fromArray(lookAt);camera.position.sub(focus).multiplyScalar(framingFactor).add(focus);}
   if(useOrtho){camera.up.set(0,0,-1);camera.zoom=1;}
   controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.085;
-  controls.minDistance=1;controls.maxDistance=activeView==='site'?350:65;controls.maxPolarAngle=Math.PI/2-.015;
+  controls.minDistance=1;controls.maxDistance=activeView==='site'?350:activeView==='underground'?160:65;controls.maxPolarAngle=activeView==='underground'?Math.PI-.015:Math.PI/2-.015;
   controls.target.fromArray(lookAt);controls.enableRotate=!useOrtho;controls.update();resize();
 }
 function defaultLayers(){for(const l of data.layers)layers.get(l.id).visible=l.defaultVisible&&(!l.variant||l.variant===activeVariant)&&!(contextMuted&&l.id.startsWith('env.')&&l.id!=='env.site');applyVariant();updateLayerUI();}
@@ -245,15 +269,20 @@ function setView(view){
     for(const l of data.layers)layers.get(l.id).visible=[...variantById(data,activeVariant).frameLayers,'coordination.window','ar.floors','env.site'].includes(l.id);
     setSlice(false);cameraView([21,16,17],[5.3,2,-5.3]);
   }else if(view==='engineering'){
-    for(const id of ['ar.roof.core','ar.roof.inner','ar.roof.outer','ar.ceiling','ar.canopy','ar.walls.outer','ar.walls.inner','design.exterior','design.signage','design.displays','design.reveals','design.soffit','em.lighting'])layers.get(id).visible=false;
-    for(const id of ['em.points','vk.water','vk.sewage'])layers.get(id).visible=true;
-    setSlice(true,2.7);cameraView([17,15,7],[5.3,1,-5.3]);
+    const isEngineering=id=>/^(vk\.(cold|hot|warm|drain)|ov\.|aps\.|soue\.|sks\.)/.test(id);
+    for(const l of data.layers)layers.get(l.id).visible=isEngineering(l.id)||['ar.floors','ar.glazing','ar.doors','tx.sanitary'].includes(l.id);
+    setSlice(false);cameraView([20,16,10],[5.3,1.4,-5.3]);
+  }else if(view==='underground'){
+    for(const l of data.layers)layers.get(l.id).visible=l.id.startsWith('nvk.')||['vk.drain','kr.outline','kr.sleeves','kr.footings','coordination.issues'].includes(l.id);
+    setSlice(false);cameraView([36,15,26],[12,-1.4,-2]);
+    const section=document.querySelector('input[data-group="НВК"]')?.closest('details');if(section)section.open=true;
   }
+
   viewUI();updateLayerUI();$('selection').hidden=true;selected=null;
 }
 function viewUI(){
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===activeView);b.setAttribute('aria-pressed',String(b.dataset.view===activeView));});
-  const titles={overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Точки подключения ТХ',walk:'Прогулка внутри проекта'};
+  const titles={overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Инженерные системы',underground:'Подземные сети и основания',walk:'Прогулка внутри проекта'};
   titles[activeView]+=' · '+variantById(data,activeVariant).name;
   $('view-label').innerHTML='<span class="live-dot"></span>'+titles[activeView];
   $('walk-ui').hidden=!walk;
@@ -274,11 +303,11 @@ function chooseRoom(r){
 function chooseElement(id){
   const e=metadata.get(id);if(!e)return;selected={id};
   const layer=data.layers.find(l=>l.id===e.layer);
-  const badges={schematic:'Условно / для визуализации',reference:'Предварительная модель КМ',graphic:'Графическая привязка'};
+  const badges={conditional:'Условно / для визуализации',schematic:'Условно / для визуализации',reference:'Предварительная модель КМ',graphic:'Графическая привязка'};
   $('selection-content').innerHTML=`<p class="eyebrow">${escape(layer.name)}</p><h2>${escape(e.name)}</h2>`+
     (badges[e.status]?`<span class="status-badge">${badges[e.status]}</span>`:'')+
-    Object.entries(e.properties).map(([key,val])=>`<p class="property"><span>${escape(key)}</span>${escape(val)}</p>`).join('')+
-    `<p class="property"><span>Элемент / источник</span>${escape(e.id)} · ${escape(e.sources.join(', '))}</p>`;
+    Object.entries(e.properties || {}).map(([key,val])=>`<p class="property"><span>${escape(key)}</span>${escape(val)}</p>`).join('')+
+    `<p class="property"><span>Элемент / источник</span>${escape(e.id)} · ${escape((e.sources || e.source || []).join(', '))}</p>`;
   $('selection').hidden=false;$('hide-selection').disabled=false;
   $('focus-selection').disabled=false;
 }
@@ -302,7 +331,7 @@ function focusSelected(){
   let dx=.7,dz=.8;
   if(room){const x=room.focus[0]-p.x,z=room.focus[2]-p.z,len=Math.hypot(x,z);if(len>.1){dx=x/len;dz=z/len;}}
   if(activeView==='interior')setSlice(true,Math.min(5.2,Math.max(1.2,b.max.y+.12)));
-  cameraView([p.x+d*dx,Math.max(p.y+d*.95,sliceActive?sliceHeight+.8:0),p.z+d*dz],p.toArray());
+  cameraView([p.x+d*dx,Math.max(p.y+d*.95,sliceActive?sliceHeight+.8:activeView==='underground'?-20:0),p.z+d*dz],p.toArray());
 }
 function startWalk(id){
   const start=data.walk.starts.find(s=>s.id===id)||data.walk.starts[0];
@@ -424,7 +453,7 @@ async function init(){
   $('environment-mode').addEventListener('click',()=>setEnvironment(environmentMode==='evening'?'day':'evening'));
   $('design-toggle').addEventListener('click',()=>setDesign(nextDesign(data.designs,designs.active).id,true));
   setEnvironment(new URLSearchParams(location.search).get('light')==='evening'?'evening':'day');
-  const query=new URLSearchParams(location.search);const view=query.get('view');setView(['site','plan','interior','engineering','frame','walk'].includes(view)?view:'overview');
+  const query=new URLSearchParams(location.search);const view=query.get('view');setView(['site','plan','interior','engineering','underground','frame','walk'].includes(view)?view:'overview');
   $('loading').hidden=true;
   let last=performance.now();
   document.addEventListener('visibilitychange',()=>{last=performance.now();});
