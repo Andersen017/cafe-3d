@@ -76,13 +76,38 @@ export function buildModel(data,meshAssets=new Map()) {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());
     return m;
   }
+  const archivedTerraceFurniture=new Set(data.operationalView?.archivedTerraceFurniture);
   for (const e of data.elements) {
     const g = new THREE.Group(); g.name=e.id;
     g.userData={elementId:e.id,layerId:e.layer,name:e.name,status:e.status || 'source',variant:e.variant || 'common',costKey:e.costKey || null};
     layers.get(e.layer).add(g); elements.set(e.id,g);
+    if(archivedTerraceFurniture.has(e.id))continue;
     const s=e.geometry;
-    if(['route','shaft','slabWithHoles'].includes(s.type))addEngineering(g,s,mat(e.material));
-    if(s.type==='contextOccupants')addOccupants(g,s);
+    if(s.falls){
+      const corners=([x0,z0,x1,z1])=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+      const asVectors=points=>points.map(([x,z])=>new THREE.Vector2(x,z));
+      const shell=asVectors(s.points), holes=s.falls.map(f=>asVectors(corners(f.outer)));
+      const vertices=[...shell,...holes.flat()].map(({x,y:z})=>[x,s.top,z]);
+      const faces=THREE.ShapeUtils.triangulateShape(shell,holes);
+      for(const f of s.falls){
+        const start=vertices.length;
+        vertices.push(...corners(f.outer).map(([x,z])=>[x,s.top,z]),...corners(f.inner).map(([x,z])=>[x,s.top+f.y,z]));
+        for(let i=0;i<4;i++){
+          const j=(i+1)%4;
+          faces.push([start+i,start+j,start+j+4],[start+i,start+j+4,start+i+4]);
+        }
+      }
+      const indices=faces.flatMap(([a,b,c])=>{
+        const [ax,,az]=vertices[a], [bx,,bz]=vertices[b], [cx,,cz]=vertices[c];
+        return (bz-az)*(cx-ax)-(bx-ax)*(cz-az)>0?[a,b,c]:[a,c,b];
+      });
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices.flat(),3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      mesh(g,geometry,e.material);
+    }else if(['route','shaft','slabWithHoles'].includes(s.type))addEngineering(g,s,mat(e.material));
+    if(s.type==='contextOccupants')addOccupants(g,{...s,staticPeople:s.staticPeople.filter(p=>!archivedTerraceFurniture.has(p.chairId))});
     else if(['contextSky','contextPeople','contextVehicle'].includes(s.type))addScenery(g,s);
     else if(s.type.startsWith('context'))addContext(g,s,mat,prismGeometry);
     if(s.type==='box') box(g,s.size,s.center,e.material,s.rotation || 0);
@@ -134,7 +159,7 @@ export function buildModel(data,meshAssets=new Map()) {
       box(g,[s.width+2*t,t,head-s.frameFace],[0,s.height/2+t/2,(head+s.frameFace)/2],e.material);
       if(s.sill)box(g,[s.width+.05,.018,depth+.026],[0,-s.height/2-.009,mid+.013],'finish_graphite');
     }
-    if(s.type==='prism') mesh(g,prismGeometry(s.points,s.bottom,s.top,s.slope,s.originZ),e.material);
+    if(s.type==='prism'&&!s.falls) mesh(g,prismGeometry(s.points,s.bottom,s.top,s.slope,s.originZ),e.material);
     if(s.type==='beam') beam(g,s.a,s.b,s.width,s.depth,e.material);
     if(s.type==='indexedMesh') {
       const asset=meshAssets.get(s.asset);if(!asset)throw new Error('Missing geometry asset: '+s.asset);
@@ -261,6 +286,9 @@ export function buildModel(data,meshAssets=new Map()) {
         box(g,[w,h*.72,d*.25],[0,h*.14,-d*.34],'white');
       } else if(kind==='shower') {
         box(g,[w,.07,d],[0,-h/2+.035,0],'white');
+        for(const x of [-1,1])box(g,[.04,.04,d],[x*(w/2-.02),-h/2+.09,0],'white');
+        for(const z of [-1,1])box(g,[w-.08,.04,.04],[0,-h/2+.09,z*(d/2-.02)],'white');
+        cylinder(g,.045,.008,[0,-h/2+.074,0],'steel');
       } else if(kind==='symbol') {
         box(g,[w,.015,d],[0,0,0],'symbol');
       } else {
@@ -277,7 +305,7 @@ export function buildModel(data,meshAssets=new Map()) {
       for(const x of [-1,1])box(g,[t,h,d],[x*(w/2-t/2),0,0],'frame');
       for(const y of [-1,1])box(g,[w,t,d],[0,y*(h/2-t/2),0],'frame');
       if(dw>0) {
-        const leaf=new THREE.Group();leaf.position.set(-w/2+t,-h/2,0);leaf.rotation.y=(s.swing || -1)*Math.PI/2;g.add(leaf);
+        const leaf=new THREE.Group();leaf.position.set(-w/2+t,-h/2,0);leaf.rotation.y=['ar.doors-001','ar.doors-002','ar.doors-005'].includes(e.id)?0:(s.swing || -1)*Math.PI/2;g.add(leaf);
         box(leaf,[dw,h,.025],[dw/2,h/2,0],e.material || 'glass');
         for(const x of [0,dw])box(leaf,[t,h,d],[x,h/2,0],'frame');
         for(const y of [0,h])box(leaf,[dw,t,d],[dw/2,y,0],'frame');

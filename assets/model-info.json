@@ -1,19 +1,19 @@
 {
-  "revision": "R15",
-  "date": "2026-11-14",
-  "elements": 2373,
-  "layers": 70,
+  "revision": "R17",
+  "date": "2026-11-21",
+  "elements": 2288,
+  "layers": 72,
   "rooms": 10,
   "variants": [
     "lstk",
     "km"
   ],
   "catalogItems": 47,
-  "glbBytes": 35103936,
+  "glbBytes": 40413432,
   "bounds": {
     "min": [
       -24,
-      -4.4,
+      -4.46,
       -55.550411
     ],
     "max": [
@@ -45,13 +45,13 @@
   },
   "context": {
     "triangles": 5544,
-    "segments": 3754,
+    "segments": 3744,
     "drawObjects": 35,
-    "geometryBytes": 489264,
+    "geometryBytes": 489024,
     "budgetBytes": 2000000
   },
   "issue": {
-    "elements": 1187,
-    "coordinationItems": 8
+    "elements": 1034,
+    "coordinationItems": 7
   }
 }

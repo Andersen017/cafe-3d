@@ -1,10 +1,11 @@
+import {mountPilot} from './pilot.mjs?v=R17-20261121';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R15-20261114';
-import {elementInVariant,variantById} from './scripts/variants.mjs?v=R15-20261114';
-import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R15-20261114';
-import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R15-20261114';
+import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R17-20261121';
+import {elementInVariant,variantById} from './scripts/variants.mjs?v=R17-20261121';
+import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R17-20261121';
+import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R17-20261121';
 
 const $=id=>document.getElementById(id);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -114,7 +115,7 @@ function updateEngineeringLegend(){
     ['Существующие сети','#b080b7',['nvk.existing']],
     ['Увязка','#f23c77',['coordination.issues']]
   ].filter(([, , ids])=>ids.some(id=>layers.get(id)?.visible));
-  const legend=$('engineering-legend');legend.hidden=!entries.length;
+  const legend=$('engineering-legend');legend.hidden=!entries.length||!['engineering','underground','frame'].includes(activeView);
   const key=entries.map(e=>e[0]).join('|');if(legend.dataset.entries===key)return;
   legend.dataset.entries=key;legend.replaceChildren();
   for(const [name,color] of entries){const item=document.createElement('span'),dot=document.createElement('i');dot.style.backgroundColor=color;item.append(dot,document.createTextNode(name));legend.append(item);}
@@ -199,7 +200,7 @@ function layerPanel(){
   const grouped=new Map();
   for(const l of data.layers){if(!grouped.has(l.group))grouped.set(l.group,[]);grouped.get(l.group).push(l);}
   for(const [name,items] of grouped){
-    const details=document.createElement('details');details.className='layer-group';details.open=['Архитектура','Отделка','Технология','Инженерные разделы'].includes(name);
+    const details=document.createElement('details');details.className='layer-group';details.open=false;
     const summary=document.createElement('summary');
     const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.dataset.group=name;checkbox.setAttribute('aria-label',name+': все слои');
     checkbox.addEventListener('click',event=>event.stopPropagation());
@@ -269,7 +270,7 @@ function setView(view){
     for(const l of data.layers)layers.get(l.id).visible=[...variantById(data,activeVariant).frameLayers,'coordination.window','ar.floors','env.site'].includes(l.id);
     setSlice(false);cameraView([21,16,17],[5.3,2,-5.3]);
   }else if(view==='engineering'){
-    const isEngineering=id=>/^(vk\.(cold|hot|warm|drain)|ov\.|aps\.|soue\.|sks\.)/.test(id);
+    const isEngineering=id=>id==='pilot.systems'||/^(vk\.(cold|hot|warm|drain)|ov\.|aps\.|soue\.|sks\.)/.test(id);
     for(const l of data.layers)layers.get(l.id).visible=isEngineering(l.id)||['ar.floors','ar.glazing','ar.doors','tx.sanitary'].includes(l.id);
     setSlice(false);cameraView([20,16,10],[5.3,1.4,-5.3]);
   }else if(view==='underground'){
@@ -450,6 +451,8 @@ async function init(){
   $('about-content').innerHTML='<ul>'+data.limits.map(t=>'<li>'+escape(t)+'</li>').join('')+'</ul>';
   for(const start of data.walk.starts){const option=document.createElement('option');option.value=start.id;option.textContent=start.name;$('walk-start').append(option);}
   applyVariant();variantPanel();layerPanel();roomPanel();catalogPanel();events();
+  mountPilot({data,layers,setView,chooseElement,focusSelected,setPanel});
+  $('extra-view').addEventListener('change',e=>{if(e.target.value)setView(e.target.value);setPanel(false);});
   $('environment-mode').addEventListener('click',()=>setEnvironment(environmentMode==='evening'?'day':'evening'));
   $('design-toggle').addEventListener('click',()=>setDesign(nextDesign(data.designs,designs.active).id,true));
   setEnvironment(new URLSearchParams(location.search).get('light')==='evening'?'evening':'day');

@@ -6,7 +6,7 @@
   "description": "Послойная архитектурная модель кафе и интерактивный просмотрщик",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "validate": "node scripts/validate.mjs && node scripts/validate-engineering.mjs",
+    "validate": "node scripts/validate-pilot.mjs",
     "start": "node scripts/server.mjs"
   },
   "dependencies": {"three": "0.180.0"}

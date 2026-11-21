@@ -1,0 +1,122 @@
+[
+  {
+    "name": "26_03-АПС_СОУЭ.dwg",
+    "bytes": 978462,
+    "sha256": "ae948e472e6c69008e902ac2e3728760f462ce616c4b1b7cf99e69676b648221"
+  },
+  {
+    "name": "26_03-АПС_СОУЭ.pdf",
+    "bytes": 1338029,
+    "sha256": "9ae181b6746bf39f217c95c6d73ce7964f89f9c50942ae04ea7efb0d0e6e622d"
+  },
+  {
+    "name": "26_03-АР.dwg",
+    "bytes": 2252303,
+    "sha256": "97e7f6ca139008487e91471068bb17455c20452af11df07cd8930f013efe23ec"
+  },
+  {
+    "name": "26_03-АР.pdf",
+    "bytes": 2280180,
+    "sha256": "dd8e5759ada59642b65e064816bd38c0dd5388dcbac7c2d3df1ba8eaff6c984d"
+  },
+  {
+    "name": "26_03-ВК_НВК.dwg",
+    "bytes": 615377,
+    "sha256": "e3207fbebe50d1c6f21d268f14acf3305debc4d303a86ee8e0f818fd16859a43"
+  },
+  {
+    "name": "26_03-ВК_НВК.pdf",
+    "bytes": 1342333,
+    "sha256": "cab5fd057e5d279a3bcd6797fe0284a8b081e7033c9d500656f69e58c08cb67b"
+  },
+  {
+    "name": "26_03-ГП.dwg",
+    "bytes": 938151,
+    "sha256": "20742965e80629ed1231f6ca66a6a02b4cefb5aaef327a10d946fc33efe0b0dd"
+  },
+  {
+    "name": "26_03-ГП.pdf",
+    "bytes": 1789562,
+    "sha256": "38edf6f4109a0351a3ec29630a3f10603ee1df44085cac16a4ad6b528182c99f"
+  },
+  {
+    "name": "26_03-КМ.dwg",
+    "bytes": 17107269,
+    "sha256": "8034e014e1db211d53ac2739dc1b8c9275cbd6ab1fc83ff27dd181f87aeecc77"
+  },
+  {
+    "name": "26_03-КМ.pdf",
+    "bytes": 1230430,
+    "sha256": "db16421dc1766f9ea1c6150c1bfda5dad89d1ac1b8e4f6b0c24be44929c22844"
+  },
+  {
+    "name": "26_03-КР.dwg",
+    "bytes": 2541403,
+    "sha256": "c816af956816cad12962ab6553fb1449a7f53d5cc61849456381316eb7672957"
+  },
+  {
+    "name": "26_03-КР.pdf",
+    "bytes": 789943,
+    "sha256": "9e4afa5e4a225c148f21f1c9e6a6fb5d49b042597a8513b371f897515f8d5f1c"
+  },
+  {
+    "name": "26_03-ОВиК.dwg",
+    "bytes": 569013,
+    "sha256": "4b2656ece60f9d01cb79f576abd8b7c30e21f17878d37e932fc3984f8c5eb868"
+  },
+  {
+    "name": "26_03-ОВиК.pdf",
+    "bytes": 854307,
+    "sha256": "65b8604ca4fc782debbb0315b483250a1822d879662157a16cdc62385e3134cd"
+  },
+  {
+    "name": "26_03-ПОД.dwg",
+    "bytes": 172663,
+    "sha256": "fffcda684b06bd1de0f351ca62d5dcd0d18b1074404971fea4fcf2fe1c6f2bda"
+  },
+  {
+    "name": "26_03-ПОД.pdf",
+    "bytes": 7953203,
+    "sha256": "4a4b2510284f50fe7ce11e928a8beebfe3fade4b6ca93021a3b4b3451b498049"
+  },
+  {
+    "name": "26_03-СКС.dwg",
+    "bytes": 1131282,
+    "sha256": "6fad713cebf42c211882c6ea240d0ad3afa8eb7b3a7618fced9268c3fcd2b45f"
+  },
+  {
+    "name": "26_03-СКС.pdf",
+    "bytes": 1049355,
+    "sha256": "391a07dc86fe2b083d2e87289bfc23408fb66f1078508b1aa9c3c6e2b9562c11"
+  },
+  {
+    "name": "26_03-СКУД.dwg",
+    "bytes": 1173914,
+    "sha256": "dbd4554a64967fedae8b240c7d8f25c262c3b9cd6f91c5b9b29accd991e72ced"
+  },
+  {
+    "name": "26_03-СКУД.pdf",
+    "bytes": 616292,
+    "sha256": "64c1b3b55b40a49b6204d5b64c9f71c055923a2d25272485f6ae217838090664"
+  },
+  {
+    "name": "26_03-ТХ.dwg",
+    "bytes": 1293999,
+    "sha256": "a322e1796f74688efc3d0d0222526e75efbd95503babcc650560f2dce424eb23"
+  },
+  {
+    "name": "26_03-ТХ.pdf",
+    "bytes": 1026899,
+    "sha256": "3976785079f6437c5f61039b6f83e6a152bfbe965cbc77da27e06f96f12d6721"
+  },
+  {
+    "name": "26_03-ЭОМ.dwg",
+    "bytes": 653689,
+    "sha256": "b757b266df889d7f961663182167794c8b2ff7a793ce0e4b9a13ca96cf398ee4"
+  },
+  {
+    "name": "26_03-ЭОМ.pdf",
+    "bytes": 1714537,
+    "sha256": "afd1b1e2a5d022b01115a2578b1aac282a826b5f903a52447aa7f33607aa7685"
+  }
+]
