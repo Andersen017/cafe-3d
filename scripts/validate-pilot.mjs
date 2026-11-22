@@ -88,14 +88,35 @@ await check('Exported slab and all six sleeves have open through bores',()=>{
  const ray=new THREE.Raycaster();ray.far=3;
  for(let i=1;i<=6;i++){const s=get('issue.sleeve.У'+i).geometry;ray.set(new THREE.Vector3(s.x,1,s.z),new THREE.Vector3(0,-1,0));assert.equal(ray.intersectObject(groups.get('issue.sleeve.У'+i),true).length,0);assert.equal(ray.intersectObject(groups.get('issue.slab'),true).length,0);}
 });
-await check('Source room access and movement collision behaviour retained for both frames',()=>{
- for(const variant of ['lstk','km']){const d={...data,activeVariant:variant};for(const p of d.walk.starts)assert(!walkBlocked(p.position[0],p.position[2],d),p.id);const q=moveWalker([2.6,-1],3,0,d);assert(q[0]<3.02);}
+await check('Source room access and movement collision behaviour retained for current LSTK',()=>{
+ for(const variant of ['lstk']){const d={...data,activeVariant:variant};for(const p of d.walk.starts)assert(!walkBlocked(p.position[0],p.position[2],d),p.id);const q=moveWalker([2.6,-1],3,0,d);assert(q[0]<3.02);}
 });
 await check('All local runtime dependencies and HTML control IDs exist',async()=>{
  const html=await fs.readFile(path.join(root,'index.html'),'utf8'),ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
  for(const id of ['pilot-dialog','pilot-button','pilot-close','layer-search','collapse-groups','extra-view'])assert(ids.includes(id));
  for(const name of ['viewer.mjs','pilot.mjs','scripts/connectivity.mjs']){const code=await fs.readFile(path.join(root,name),'utf8');for(const match of code.matchAll(/from\s+['"](\.[^'"]+)['"]/g))await fs.access(path.resolve(root,path.dirname(name),match[1].split('?')[0]));}
  const viewer=await fs.readFile(path.join(root,'viewer.mjs'),'utf8');assert(viewer.includes('details.open=false'));
+});
+await check('Only current LSTK is shipped; archive KM is excluded',()=>{
+ assert.deepEqual(data.variants.options.map(v=>v.id),['lstk']);assert(!data.elements.some(e=>e.variant==='km'||e.layer==='km.reference'));
+});
+await check('R18 stages, route interpolation and animation scope',async()=>{
+ const {stageIncludes,pointOnRoute,createOperation}=await import('./operation.mjs');
+ assert(!stageIncludes('lstk.walls',0));assert(stageIncludes('lstk.walls',3));assert(!stageIncludes('vk.cold',3));assert(stageIncludes('vk.cold',5));
+ assert.deepEqual(pointOnRoute([[0,0,0],[2,0,0],[2,0,2]],3).position.toArray(),[2,0,1]);
+ const flows=await read('model/flows.json');assert(flows.routes.length>80);
+ const near=(p,a,b)=>{const d=b.map((v,i)=>v-a[i]),n=d.reduce((s,v)=>s+v*v,0),t=n?Math.max(0,Math.min(1,d.reduce((s,v,i)=>s+v*(p[i]-a[i]),0)/n)):0;return Math.hypot(...p.map((v,i)=>v-a[i]-t*d[i]))<.026;};
+ for(const r of flows.routes){const e=get(r.elementId);assert.equal(r.layer,e.layer);assert(r.points.every(p=>p.length===3&&p.every(Number.isFinite)));
+  for(const p of r.points)assert(e.geometry.points.slice(1).some((q,i)=>near(p,e.geometry.points[i],q)),r.elementId);
+  if(['vk.drain','nvk.sewer','nvk.storm'].includes(r.layer))for(let i=1;i<r.points.length;i++)assert(r.points[i][1]<=r.points[i-1][1]+.001,'Gravity must not animate uphill');
+ }
+ const fakeLayers=new Map(data.layers.map(l=>[l.id,{visible:true}]));const scene=new THREE.Scene();scene.add(gltf.scene);
+ const op=createOperation({data,flows,scene,layers:fakeLayers,elementObjects:groups});
+ assert(op.plan.children.length>20);op.update(.2,{active:true,animate:true,planVisible:true,hidden:new Set()});assert(op.group.visible);assert(op.group.children.some(o=>o.visible));
+ const position=op.group.children[0].position.toArray();op.update(.5,{active:true,animate:false,planVisible:true,hidden:new Set()});assert.deepEqual(op.group.children[0].position.toArray(),position,'Pause must freeze motion');
+ for(const g of fakeLayers.values())g.visible=false;
+ op.update(.2,{active:true,animate:true,planVisible:false,hidden:new Set()});assert(!op.group.children.some(o=>o.visible));assert(!op.plan.visible);
+ op.update(.2,{active:false,animate:true,planVisible:false,hidden:new Set()});assert(!op.group.visible);
 });
 const connectivity=Object.fromEntries([['sewer',['vk.drain','nvk.sewer']],['water',['vk.cold','nvk.water']],['storm',['nvk.storm']]].map(([name,ids])=>[name,routeConnectivity(data.elements,ids)]));
 await check('Issued V1 inlet joins floor water and the three route systems are connected',()=>{

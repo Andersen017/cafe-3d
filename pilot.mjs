@@ -1,4 +1,4 @@
-import {routeConnectivity} from './scripts/connectivity.mjs?v=R17';
+import {routeConnectivity} from './scripts/connectivity.mjs?v=R18';
 export function mountPilot({data,layers,setView,chooseElement,focusSelected,setPanel}){
  const $=id=>document.getElementById(id),dialog=$('pilot-dialog'),content=$('pilot-content');
  const button=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',fn);return b;};

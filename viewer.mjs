@@ -1,11 +1,12 @@
-import {mountPilot} from './pilot.mjs?v=R17-20261121';
+import {createOperation,buildStages,stageIncludes} from './scripts/operation.mjs?v=R18-20261122';
+import {mountPilot} from './pilot.mjs?v=R18-20261122';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R17-20261121';
-import {elementInVariant,variantById} from './scripts/variants.mjs?v=R17-20261121';
-import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R17-20261121';
-import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R17-20261121';
+import {groundAt,walkBlocked,moveWalker,inPolygon} from './scripts/walk.mjs?v=R18-20261122';
+import {elementInVariant,variantById} from './scripts/variants.mjs?v=R18-20261122';
+import {createSceneryMotion} from './scripts/scenery-motion.mjs?v=R18-20261122';
+import {createDesignController,designById,nextDesign} from './scripts/designs.mjs?v=R18-20261122';
 
 const $=id=>document.getElementById(id);
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,7 +16,8 @@ const layers=new Map(),elementObjects=new Map(),metadata=new Map(),hiddenElement
 const finishPaints=[];
 let activeView='overview',selected=null,sliceActive=false,sliceHeight=1.6;
 let activeVariant='lstk';
-let designs;
+let designs,operation;
+let labelsVisible=false,freeCamera=true,planVisible=true,building=false,buildSnapshot=null;
 let environmentMode='day',environmentLights,facadeFixtures=[],lastLightUpdate=0;
 let sceneryMotion,animationEnabled=!matchMedia('(prefers-reduced-motion: reduce)').matches,contextMuted=false;
 let contextSnapshot=new Map();
@@ -39,21 +41,6 @@ function setLayer(id,visible){const layer=layers.get(id);if(layer)layer.visible=
 function applyVariant(){
   for(const e of data.elements){const o=elementObjects.get(e.id);if(o)o.visible=elementInVariant(e,activeVariant)&&!hiddenElements.has(e.id);}
   data.activeVariant=activeVariant;
-}
-function setVariant(id){
-  activeVariant=variantById(data,id).id;applyVariant();
-  for(const l of data.layers.filter(l=>l.variant))layers.get(l.id).visible=l.variant===activeVariant && l.defaultVisible;
-  if(['frame','engineering','underground'].includes(activeView))setView(activeView);else{updateLayerUI();viewUI();}
-  $('selection').hidden=true;selected=null;
-  for(const input of document.querySelectorAll('input[name="construction-variant"]'))input.checked=input.value===activeVariant;
-  const url=new URL(location.href);url.searchParams.set('variant',activeVariant);history.replaceState(null,'',url);
-}
-function variantPanel(){
-  for(const v of data.variants.options){
-    const label=document.createElement('label');const input=document.createElement('input');input.type='radio';input.name='construction-variant';input.value=v.id;input.checked=v.id===activeVariant;
-    input.addEventListener('change',()=>setVariant(v.id));
-    const span=document.createElement('span');span.innerHTML=`<strong>${escape(v.name)}</strong><small>${escape(v.subtitle)}</small>`;label.append(input,span);$('variant-options').append(label);
-  }
 }
 function setDesign(id,announce=false){
   const design=designs.set(id),next=nextDesign(data.designs,design.id);
@@ -112,10 +99,11 @@ function updateEngineeringLegend(){
     ['Кондиционирование','#aa64bc',['ov.cool','ov.plant']],
     ['АПС / СОУЭ','#d64949',['aps.devices','aps.cables','soue.devices','soue.cables']],
     ['СКС','#8a76c5',['sks.devices','sks.cables']],
-    ['Существующие сети','#b080b7',['nvk.existing']],
+    ['Существующий водопровод · ЦММ','#0000eb',['nvk.context.water']],
+    ['Существующий водоотвод · ЦММ','#a32900',['nvk.context.sewer']],
     ['Увязка','#f23c77',['coordination.issues']]
   ].filter(([, , ids])=>ids.some(id=>layers.get(id)?.visible));
-  const legend=$('engineering-legend');legend.hidden=!entries.length||!['engineering','underground','frame'].includes(activeView);
+  const legend=$('engineering-legend');legend.hidden=!entries.length||!['engineering','operation','underground','frame'].includes(activeView);
   const key=entries.map(e=>e[0]).join('|');if(legend.dataset.entries===key)return;
   legend.dataset.entries=key;legend.replaceChildren();
   for(const [name,color] of entries){const item=document.createElement('span'),dot=document.createElement('i');dot.style.backgroundColor=color;item.append(dot,document.createTextNode(name));legend.append(item);}
@@ -230,7 +218,7 @@ function roomPanel(){
 function updateLabels(){
   const w=$('viewport').clientWidth,h=$('viewport').clientHeight;
   for(const {room:r,element:el} of labelItems){
-    if(!['plan','interior','engineering'].includes(activeView)||walk||!layers.get('ar.floors').visible){el.hidden=true;continue;}
+    if(!labelsVisible||!['plan','interior','engineering','operation'].includes(activeView)||walk||!layers.get('ar.floors').visible){el.hidden=true;continue;}
     const p=new THREE.Vector3(r.focus[0],r.height+.035,r.focus[2]).project(camera);
     el.hidden=p.z<-1||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1;
     const compact=r.area<12;
@@ -246,14 +234,25 @@ function cameraView(position,lookAt,useOrtho=false){
   if(!useOrtho&&!walk){const aspect=$('viewport').clientWidth/$('viewport').clientHeight;framingFactor=Math.max(1,.82/aspect);const focus=new THREE.Vector3().fromArray(lookAt);camera.position.sub(focus).multiplyScalar(framingFactor).add(focus);}
   if(useOrtho){camera.up.set(0,0,-1);camera.zoom=1;}
   controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.085;
-  controls.minDistance=1;controls.maxDistance=activeView==='site'?350:activeView==='underground'?160:65;controls.maxPolarAngle=activeView==='underground'?Math.PI-.015:Math.PI/2-.015;
+  controls.zoomToCursor=freeCamera;controls.enablePan=freeCamera;controls.screenSpacePanning=true;controls.minDistance=.12;controls.maxDistance=activeView==='site'?350:activeView==='underground'?160:65;controls.maxPolarAngle=activeView==='underground'?Math.PI-.015:Math.PI/2-.015;
   controls.target.fromArray(lookAt);controls.enableRotate=!useOrtho;controls.update();resize();
 }
 function defaultLayers(){for(const l of data.layers)layers.get(l.id).visible=l.defaultVisible&&(!l.variant||l.variant===activeVariant)&&!(contextMuted&&l.id.startsWith('env.')&&l.id!=='env.site');applyVariant();updateLayerUI();}
+function applyBuildStage(n){
+ if(!building){if(walk)exitWalk(false);setView('overview');buildSnapshot=new Map([...layers].map(([id,g])=>[id,g.visible]));building=true;}
+ $('build-enabled').checked=true;$('build-label').textContent=buildStages[n].name;$('view-label').textContent='Этап '+(n+1)+' / 7 · '+buildStages[n].name;
+ for(const l of data.layers)layers.get(l.id).visible=n===6?!!buildSnapshot.get(l.id):stageIncludes(l.id,n);
+ if(n===1||n===2){layers.get('env.site').visible=false;if(layers.has('env.paving'))layers.get('env.paving').visible=false;}
+ setSlice(false);updateLayerUI();
+}
 function setView(view){
+  if(building){building=false;$('build-enabled').checked=false;}
   if(view==='walk'){startWalk($('walk-start').value || 'hall');return;}
   if(walk)exitWalk(false);
   activeView=view;defaultLayers();
+  $('operation-controls').hidden=view!=='operation';
+  if(view==='operation'){animationEnabled=!matchMedia('(prefers-reduced-motion: reduce)').matches;$('systems-pause').textContent=animationEnabled?'Пауза':'Продолжить';updateContextButtons();}
+  if(['interior','engineering','operation'].includes(view)){labelsVisible=false;$('labels-toggle').setAttribute('aria-pressed','false');}
   perspective.far=view==='site'?400:200;perspective.updateProjectionMatrix();
   if(view==='overview'){
     setSlice(false);cameraView([-17,12.5,15],[4.8,1.8,-5]);
@@ -269,9 +268,9 @@ function setView(view){
   }else if(view==='frame'){
     for(const l of data.layers)layers.get(l.id).visible=[...variantById(data,activeVariant).frameLayers,'coordination.window','ar.floors','env.site'].includes(l.id);
     setSlice(false);cameraView([21,16,17],[5.3,2,-5.3]);
-  }else if(view==='engineering'){
+  }else if(view==='engineering'||view==='operation'){
     const isEngineering=id=>id==='pilot.systems'||/^(vk\.(cold|hot|warm|drain)|ov\.|aps\.|soue\.|sks\.)/.test(id);
-    for(const l of data.layers)layers.get(l.id).visible=isEngineering(l.id)||['ar.floors','ar.glazing','ar.doors','tx.sanitary'].includes(l.id);
+    for(const l of data.layers)layers.get(l.id).visible=isEngineering(l.id)||['ar.floors','tx.sanitary'].includes(l.id);
     setSlice(false);cameraView([20,16,10],[5.3,1.4,-5.3]);
   }else if(view==='underground'){
     for(const l of data.layers)layers.get(l.id).visible=l.id.startsWith('nvk.')||['vk.drain','kr.outline','kr.sleeves','kr.footings','coordination.issues'].includes(l.id);
@@ -283,7 +282,7 @@ function setView(view){
 }
 function viewUI(){
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===activeView);b.setAttribute('aria-pressed',String(b.dataset.view===activeView));});
-  const titles={overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Инженерные системы',underground:'Подземные сети и основания',walk:'Прогулка внутри проекта'};
+  const titles={overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Инженерные системы',operation:'Работа систем · демонстрация принципа',underground:'Подземные сети и основания',walk:'Прогулка внутри проекта'};
   titles[activeView]+=' · '+variantById(data,activeVariant).name;
   $('view-label').innerHTML='<span class="live-dot"></span>'+titles[activeView];
   $('walk-ui').hidden=!walk;
@@ -376,8 +375,18 @@ function events(){
   $('slice-enabled').addEventListener('change',()=>{if(walk)exitWalk(false);setSlice($('slice-enabled').checked);});
   $('slice').addEventListener('input',()=>{if(walk)exitWalk(false);setSlice(true,Number($('slice').value));if(activeView==='plan')viewUI();});
   $('home-button').addEventListener('click',()=>setView('overview'));
+  $('labels-toggle').addEventListener('click',()=>{labelsVisible=!labelsVisible;$('labels-toggle').setAttribute('aria-pressed',String(labelsVisible));updateLabels();});
+  $('camera-toggle').addEventListener('click',()=>{freeCamera=!freeCamera;controls.enablePan=freeCamera;controls.zoomToCursor=freeCamera;$('camera-toggle').setAttribute('aria-pressed',String(freeCamera));$('camera-toggle').title=freeCamera?'Свободный центр: масштаб к курсору, сдвиг правой кнопкой; двойной щелчок — центр':'Центр закреплён на кафе. Включить свободный центр';if(!freeCamera){controls.target.set(5.3,1.4,-5.3);controls.update();}toast(freeCamera?'Свободный центр':'Центр: кафе');});
+  renderer.domElement.addEventListener('dblclick',event=>{if(!freeCamera||walk)return;const r=renderer.domElement.getBoundingClientRect();pointer.set((event.clientX-r.left)/r.width*2-1,-(event.clientY-r.top)/r.height*2+1);raycaster.setFromCamera(pointer,camera);const hit=raycaster.intersectObject(model,true).find(h=>{let o=h.object;while(o){if(!o.visible)return false;o=o.parent;}return true;});if(hit){controls.target.copy(hit.point);controls.update();toast('Центр вращения перенесён');}});
+  $('plan-reference').addEventListener('change',e=>{planVisible=e.target.checked;});
+  $('system-focus').addEventListener('change',e=>operation.setFocus(e.target.value));
+  $('system-event').addEventListener('change',e=>{operation.setEvent(e.target.value);if(e.target.value!=='normal'){$('system-focus').value='signal';operation.setFocus('signal');}$('event-note').textContent=e.target.value==='normal'?'Обмен показан условно; скорость не расчётная':'Событие → оповещение. Физический путь сигнала не подтверждён.';});
+  $('systems-pause').addEventListener('click',()=>{animationEnabled=!animationEnabled;$('systems-pause').textContent=animationEnabled?'Пауза':'Продолжить';updateContextButtons();});
+  $('build-stage').addEventListener('input',()=>applyBuildStage(Number($('build-stage').value)));
+  $('build-enabled').addEventListener('change',e=>{if(e.target.checked)applyBuildStage(Number($('build-stage').value));else{building=false;if(buildSnapshot){for(const [id,visible] of buildSnapshot)if(layers.has(id))layers.get(id).visible=visible;}updateLayerUI();}});
+
   $('context-toggle').addEventListener('click',toggleContext);
-  $('animation-toggle').addEventListener('click',()=>{animationEnabled=!animationEnabled;updateContextButtons();});
+  $('animation-toggle').addEventListener('click',()=>{animationEnabled=!animationEnabled;$('systems-pause').textContent=animationEnabled?'Пауза':'Продолжить';updateContextButtons();});
   $('close-selection').addEventListener('click',()=>$('selection').hidden=true);
   $('focus-selection').addEventListener('click',focusSelected);
   $('hide-selection').addEventListener('click',()=>{if(!selected?.id)return;elementObjects.get(selected.id).visible=false;hiddenElements.add(selected.id);$('selection').hidden=true;$('restore-elements').hidden=false;updateLayerUI();toast('Элемент скрыт. «Сбросить» вернёт все элементы.');});
@@ -450,13 +459,16 @@ async function init(){
   facadeFixtures=data.elements.filter(e=>e.geometry.type==='upDownLight').map(e=>({object:elementObjects.get(e.id),intensity:e.geometry.intensity}));
   $('about-content').innerHTML='<ul>'+data.limits.map(t=>'<li>'+escape(t)+'</li>').join('')+'</ul>';
   for(const start of data.walk.starts){const option=document.createElement('option');option.value=start.id;option.textContent=start.name;$('walk-start').append(option);}
-  applyVariant();variantPanel();layerPanel();roomPanel();catalogPanel();events();
+  applyVariant();layerPanel();roomPanel();catalogPanel();events();
+  const flows=await fetch('./model/flows.json?v=R18-20261122').then(r=>{if(!r.ok)throw Error('Не загружены сценарии');return r.json();});
+  operation=createOperation({data,flows,scene,layers,elementObjects});
+  for(const e of operation.detectors){const o=document.createElement('option');o.value=e.id;o.textContent='Пожар: '+e.name;$('system-event').append(o);}
   mountPilot({data,layers,setView,chooseElement,focusSelected,setPanel});
   $('extra-view').addEventListener('change',e=>{if(e.target.value)setView(e.target.value);setPanel(false);});
   $('environment-mode').addEventListener('click',()=>setEnvironment(environmentMode==='evening'?'day':'evening'));
   $('design-toggle').addEventListener('click',()=>setDesign(nextDesign(data.designs,designs.active).id,true));
   setEnvironment(new URLSearchParams(location.search).get('light')==='evening'?'evening':'day');
-  const query=new URLSearchParams(location.search);const view=query.get('view');setView(['site','plan','interior','engineering','underground','frame','walk'].includes(view)?view:'overview');
+  const query=new URLSearchParams(location.search);const view=query.get('view');setView(['site','plan','interior','engineering','operation','underground','frame','walk'].includes(view)?view:'overview');
   $('loading').hidden=true;
   let last=performance.now();
   document.addEventListener('visibilitychange',()=>{last=performance.now();});
@@ -468,6 +480,7 @@ async function init(){
     const motionStart=performance.now();
     sceneryMotion.update(Math.min(Math.max(interval/1000,0),1.2),animationEnabled&&!document.hidden);
     const motionMs=performance.now()-motionStart;
+    operation.update(dt,{active:activeView==='operation',animate:animationEnabled&&!document.hidden,planVisible:planVisible&&['engineering','operation'].includes(activeView),hidden:hiddenElements,networkView:['engineering','operation'].includes(activeView)});
     renderer.render(scene,camera);updateLabels();
     if(perf){
       const context=data.layers.filter(l=>l.id.startsWith('env.')&&l.id!=='env.site'&&layers.get(l.id).visible).map(l=>l.id);

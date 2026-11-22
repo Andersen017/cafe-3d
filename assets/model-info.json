@@ -1,15 +1,14 @@
 {
-  "revision": "R17",
-  "date": "2026-11-21",
-  "elements": 2288,
-  "layers": 72,
+  "revision": "R18",
+  "date": "2026-11-22",
+  "elements": 1754,
+  "layers": 73,
   "rooms": 10,
   "variants": [
-    "lstk",
-    "km"
+    "lstk"
   ],
   "catalogItems": 47,
-  "glbBytes": 40413432,
+  "glbBytes": 38350596,
   "bounds": {
     "min": [
       -24,
