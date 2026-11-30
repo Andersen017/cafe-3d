@@ -1,3 +1,4 @@
+import {theatreInterior} from './scripts/theatre.mjs';
 import {createOperation,buildStages,stageIncludes} from './scripts/operation.mjs?v=R18-20261122';
 import {mountPilot} from './pilot.mjs?v=R18-20261122';
 import * as THREE from 'three';
@@ -453,6 +454,17 @@ async function init(){
   setDesign(designById(data.designs,new URLSearchParams(location.search).get('design')).id);
   for(const e of data.elements.filter(e=>e.finishMaterial))elementObjects.get(e.id).traverse(o=>{
     if(o.isMesh){o.material=o.material.clone();finishPaints.push({material:o.material,source:e.material,finish:e.finishMaterial});}
+  });
+  const interiorSelect=$('interior-finish');
+  const applyInterior=theatreInterior(data.elements,elementObjects);
+  interiorSelect.value=new URLSearchParams(location.search).get('interior')==='theatre'?'theatre':'base';
+  applyInterior(interiorSelect.value==='theatre');
+  interiorSelect.addEventListener('change',()=>{
+    const enabled=interiorSelect.value==='theatre';
+    applyInterior(enabled);
+    const url=new URL(location.href);
+    if(enabled)url.searchParams.set('interior','theatre');else url.searchParams.delete('interior');
+    history.replaceState(null,'',url);
   });
   scene.add(model);
   sceneryMotion=createSceneryMotion(model);
