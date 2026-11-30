@@ -1,4 +1,7 @@
-import {theatreInterior} from './scripts/theatre.mjs';
+import {updateFloorReflection} from './scripts/theatre-reflection.mjs';
+import {setFloorDaylight} from './scripts/theatre-floor.mjs';
+import {roomReflection} from './scripts/theatre-light.mjs';
+import {theatreInterior} from './scripts/theatre.mjs?v=2';
 import {createOperation,buildStages,stageIncludes} from './scripts/operation.mjs?v=R18-20261122';
 import {mountPilot} from './pilot.mjs?v=R18-20261122';
 import * as THREE from 'three';
@@ -19,6 +22,38 @@ let activeView='overview',selected=null,sliceActive=false,sliceHeight=1.6;
 let activeVariant='lstk';
 let designs,operation;
 let labelsVisible=false,freeCamera=true,planVisible=true,building=false,buildSnapshot=null;
+// Source R16 camera poses in the unchanged R18 project coordinates (metres).
+const photoViews={
+  terracePhoto:{name:'Зал от двери террасы',eye:[5.88,1.67,-10.28],target:[5.52,1.58,-9.28]},
+  clinicPhoto:{name:'Зал от входа со стороны клиники',eye:[10.26,1.67,-7.85],target:[9.26,1.575,-7.63]}
+};
+let theatreEnabled=false,reflection=null,dayGarden=null;
+function renderView(){
+  const photo=theatreEnabled&&Object.hasOwn(photoViews,activeView);
+  updateFloorReflection(renderer,scene,camera,photo?activeView+'|'+environmentMode:'');
+  renderer.render(scene,camera);
+}
+function updateInteriorLight(){
+  if(!environmentLights)return;
+  const inside=theatreEnabled&&(activeView==='walk'||Object.hasOwn(photoViews,activeView));
+  const night=environmentMode==='evening',{hemi,sun,fill}=environmentLights;
+  if(inside&&!reflection)reflection=roomReflection(renderer);
+  setFloorDaylight(inside&&!night);
+  if(inside&&!night&&!dayGarden){
+    dayGarden=new THREE.TextureLoader().load('./assets/textures/theatre-park.jpg');
+    dayGarden.colorSpace=THREE.SRGBColorSpace;dayGarden.mapping=THREE.EquirectangularReflectionMapping;
+  }
+  scene.background=inside&&!night?dayGarden:new THREE.Color(night?'#182331':'#e4e6de');
+  scene.backgroundIntensity=inside?1.38:1;
+  scene.environment=inside?reflection.texture:null;
+  scene.environmentIntensity=inside?(night?.19:.54):1;
+  hemi.intensity=inside?(night?.30:1.02):(night?.42:2.7);
+  sun.intensity=inside?(night?.05:3.4):(night?.10:3.1);
+  fill.intensity=inside?(night?.08:.38):(night?.24:1.1);
+  if(inside)sun.position.set(13,5.8,-19);else sun.position.set(-9,19,12);
+  sun.color.set(inside?'#ffdab1':'#fff5e2');
+  renderer.toneMappingExposure=inside?(night?1.13:1.03):(night?1.22:1.18);
+}
 let environmentMode='day',environmentLights,facadeFixtures=[],lastLightUpdate=0;
 let sceneryMotion,animationEnabled=!matchMedia('(prefers-reduced-motion: reduce)').matches,contextMuted=false;
 let contextSnapshot=new Map();
@@ -164,8 +199,8 @@ function refreshFacadeLights(){
 }
 function setEnvironment(mode){
   environmentMode=mode==='evening'?'evening':'day';const night=environmentMode==='evening';
-  if(environmentLights){environmentLights.hemi.intensity=night?.42:2.7;environmentLights.sun.intensity=night?.10:3.1;environmentLights.fill.intensity=night?.24:1.1;}
-  scene.background.set(night?'#182331':'#e4e6de');renderer.toneMappingExposure=night?1.22:1.18;
+
+
   model.traverse(o=>{if(o.isMesh&&o.material?.name==='fixture_emitter')o.material.emissiveIntensity=night?3.0:.06;});
   document.body.dataset.environment=environmentMode;
   const toggle=$('environment-mode');
@@ -176,7 +211,7 @@ function setEnvironment(mode){
     if(o.userData.skyMode)o.visible=o.userData.skyMode===environmentMode;
     if(o.userData.sceneryInk)o.material.color.set(night?'#a9bfcc':'#6c8797');
   });
-  refreshFacadeLights();
+  updateInteriorLight();refreshFacadeLights();
 }
 function setSlice(enabled,height=sliceHeight){
   sliceActive=enabled;sliceHeight=height;clipPlane.constant=height;
@@ -232,7 +267,7 @@ function updateLabels(){
 function cameraView(position,lookAt,useOrtho=false){
   controls.dispose();camera=useOrtho?orthographic:perspective;
   camera.position.fromArray(position);camera.up.set(0,1,0);
-  if(!useOrtho&&!walk){const aspect=$('viewport').clientWidth/$('viewport').clientHeight;framingFactor=Math.max(1,.82/aspect);const focus=new THREE.Vector3().fromArray(lookAt);camera.position.sub(focus).multiplyScalar(framingFactor).add(focus);}
+  if(!useOrtho&&!walk){const aspect=$('viewport').clientWidth/$('viewport').clientHeight;framingFactor=Object.hasOwn(photoViews,activeView)?1:Math.max(1,.82/aspect);const focus=new THREE.Vector3().fromArray(lookAt);camera.position.sub(focus).multiplyScalar(framingFactor).add(focus);}
   if(useOrtho){camera.up.set(0,0,-1);camera.zoom=1;}
   controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.085;
   controls.zoomToCursor=freeCamera;controls.enablePan=freeCamera;controls.screenSpacePanning=true;controls.minDistance=.12;controls.maxDistance=activeView==='site'?350:activeView==='underground'?160:65;controls.maxPolarAngle=activeView==='underground'?Math.PI-.015:Math.PI/2-.015;
@@ -255,7 +290,11 @@ function setView(view){
   if(view==='operation'){animationEnabled=!matchMedia('(prefers-reduced-motion: reduce)').matches;$('systems-pause').textContent=animationEnabled?'Пауза':'Продолжить';updateContextButtons();}
   if(['interior','engineering','operation'].includes(view)){labelsVisible=false;$('labels-toggle').setAttribute('aria-pressed','false');}
   perspective.far=view==='site'?400:200;perspective.updateProjectionMatrix();
-  if(view==='overview'){
+  if(Object.hasOwn(photoViews,view)){
+    const shot=photoViews[view];
+    for(const id of ['env.people','coordination.window'])layers.get(id).visible=false;
+    setSlice(false);cameraView(shot.eye,shot.target);
+  }else if(view==='overview'){
     setSlice(false);cameraView([-17,12.5,15],[4.8,1.8,-5]);
   }else if(view==='site'){
     setSlice(false);cameraView([-48,79,74],[30,1,-12]);
@@ -282,8 +321,9 @@ function setView(view){
   viewUI();updateLayerUI();$('selection').hidden=true;selected=null;
 }
 function viewUI(){
+  updateInteriorLight();
   document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===activeView);b.setAttribute('aria-pressed',String(b.dataset.view===activeView));});
-  const titles={overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Инженерные системы',operation:'Работа систем · демонстрация принципа',underground:'Подземные сети и основания',walk:'Прогулка внутри проекта'};
+  const titles={terracePhoto:photoViews.terracePhoto.name,clinicPhoto:photoViews.clinicPhoto.name,overview:'Общий вид',site:'Участок / чертёжное окружение',plan:'План / срез '+number(sliceHeight)+' м',interior:'Интерьер / открытая модель',frame:'Каркас',engineering:'Инженерные системы',operation:'Работа систем · демонстрация принципа',underground:'Подземные сети и основания',walk:'Прогулка внутри проекта'};
   titles[activeView]+=' · '+variantById(data,activeVariant).name;
   $('view-label').innerHTML='<span class="live-dot"></span>'+titles[activeView];
   $('walk-ui').hidden=!walk;
@@ -358,8 +398,8 @@ function updateWalk(dt){
 }
 function resize(){
   if(!renderer)return;const w=$('viewport').clientWidth,h=$('viewport').clientHeight;
-  renderer.setSize(w,h);perspective.aspect=w/h;perspective.updateProjectionMatrix();
-  if(camera===perspective&&!walk&&controls){const factor=Math.max(1,.82/(w/h));camera.position.sub(controls.target).multiplyScalar(factor/framingFactor).add(controls.target);framingFactor=factor;}
+  renderer.setSize(w,h);perspective.fov=Object.hasOwn(photoViews,activeView)?THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(101.874832/2))/(w/h))):43;perspective.aspect=w/h;perspective.updateProjectionMatrix();
+  if(camera===perspective&&!walk&&controls){const factor=Object.hasOwn(photoViews,activeView)?1:Math.max(1,.82/(w/h));camera.position.sub(controls.target).multiplyScalar(factor/framingFactor).add(controls.target);framingFactor=factor;}
   const size=Math.max(25.2,14.5*h/w);orthographic.left=-size*w/h/2;orthographic.right=size*w/h/2;orthographic.top=size/2;orthographic.bottom=-size/2;orthographic.updateProjectionMatrix();
 }
 function events(){
@@ -397,7 +437,7 @@ function events(){
   $('fullscreen-button').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{toast('Полный экран недоступен в этом браузере.');}});
   $('png-button').addEventListener('click',()=>{
     const w=$('viewport').clientWidth,h=$('viewport').clientHeight;const width=Math.max(1920,w),height=Math.round(width*h/w);const pixelRatio=renderer.getPixelRatio();
-    renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.render(scene,camera);
+    renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderView();
     const url=renderer.domElement.toDataURL('image/png');renderer.setPixelRatio(pixelRatio);renderer.setSize(w,h,false);
     const a=document.createElement('a');a.href=url;a.download='cafe-'+data.revision+'-'+activeView+'.png';a.click();toast('PNG сохранён: '+width+' × '+height);
   });
@@ -456,7 +496,14 @@ async function init(){
     if(o.isMesh){o.material=o.material.clone();finishPaints.push({material:o.material,source:e.material,finish:e.finishMaterial});}
   });
   const interiorSelect=$('interior-finish');
-  const applyInterior=theatreInterior(data.elements,elementObjects);
+  let applyFinishes;
+  function applyInterior(enabled){
+    theatreEnabled=enabled;
+    if(enabled&&!applyFinishes)applyFinishes=theatreInterior(data.elements,elementObjects);
+    applyFinishes?.(enabled);
+    updateInteriorLight();
+    if(sliceActive)setSlice(true,sliceHeight);
+  }
   interiorSelect.value=new URLSearchParams(location.search).get('interior')==='theatre'?'theatre':'base';
   applyInterior(interiorSelect.value==='theatre');
   interiorSelect.addEventListener('change',()=>{
@@ -480,7 +527,7 @@ async function init(){
   $('environment-mode').addEventListener('click',()=>setEnvironment(environmentMode==='evening'?'day':'evening'));
   $('design-toggle').addEventListener('click',()=>setDesign(nextDesign(data.designs,designs.active).id,true));
   setEnvironment(new URLSearchParams(location.search).get('light')==='evening'?'evening':'day');
-  const query=new URLSearchParams(location.search);const view=query.get('view');setView(['site','plan','interior','engineering','operation','underground','frame','walk'].includes(view)?view:'overview');
+  const query=new URLSearchParams(location.search);const view=query.get('view');setView([...Object.keys(photoViews),'site','plan','interior','engineering','operation','underground','frame','walk'].includes(view)?view:'overview');
   $('loading').hidden=true;
   let last=performance.now();
   document.addEventListener('visibilitychange',()=>{last=performance.now();});
@@ -493,7 +540,7 @@ async function init(){
     sceneryMotion.update(Math.min(Math.max(interval/1000,0),1.2),animationEnabled&&!document.hidden);
     const motionMs=performance.now()-motionStart;
     operation.update(dt,{active:activeView==='operation',animate:animationEnabled&&!document.hidden,planVisible:planVisible&&['engineering','operation'].includes(activeView),hidden:hiddenElements,networkView:['engineering','operation'].includes(activeView)});
-    renderer.render(scene,camera);updateLabels();
+    renderView();updateLabels();
     if(perf){
       const context=data.layers.filter(l=>l.id.startsWith('env.')&&l.id!=='env.site'&&layers.get(l.id).visible).map(l=>l.id);
       const signature=activeView+'|'+environmentMode+'|'+animationEnabled+'|'+context.join(',');if(signature!==perf.signature){Object.assign(perf,{signature,warmup:0,samples:[],logged:false});$('performance-readout').textContent='Замер производительности…';}

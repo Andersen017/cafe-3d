@@ -1,29 +1,10 @@
 import * as T from 'three';
+import {theatreMaterials,styleFurniture} from './theatre-furniture.mjs';
+import {styleCase} from './theatre-cases.mjs';
+import {attachFloorReflection} from './theatre-reflection.mjs';
+import {attachFloorLight} from './theatre-floor.mjs';
+import {lightHall} from './theatre-light.mjs';
 
-// Procedural finishes repeat in model metres, including on the surveyed polygonal tops.
-function finishTexture(wood) {
-  const size=256, bytes=new Uint8Array(size*size*4);
-  let seed=87317;
-  const random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
-  function pixel(x,y,c,delta){
-    const i=4*((y%size)*size+x%size);
-    for(let k=0;k<3;k++)bytes[i+k]=Math.max(0,Math.min(255,c[k]+delta));
-    bytes[i+3]=255;
-  }
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const grain=Math.sin(y*.56+2*Math.sin(x*2*Math.PI/size)+Math.sin(y*.09));
-    pixel(x,y,wood?[96,55,35]:[125,91,72],wood?grain*12+random()*8:random()*16);
-  }
-  if(!wood)for(let n=0;n<3600;n++){
-    const x=Math.floor(random()*size),y=Math.floor(random()*size),r=1+Math.floor(random()*3);
-    const color=[[205,184,158],[83,60,48],[164,127,99],[228,212,182]][n%4];
-    for(let i=0;i<r;i++)for(let j=0;j<r-i;j++)pixel(x+i,y+j,color,random()*12);
-  }
-  const map=new T.DataTexture(bytes,size,size);
-  map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;
-  map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
-  map.needsUpdate=true;return map;
-}
 function mappedGeometry(mesh) {
   const geometry=mesh.geometry.clone(),p=geometry.attributes.position,n=geometry.attributes.normal;
   const uv=[];
@@ -34,11 +15,36 @@ function mappedGeometry(mesh) {
   }
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));return geometry;
 }
+function plaster(ceiling){
+  const material=new T.MeshStandardMaterial({color:ceiling?0xeedbc9:0xe9d3b9,roughness:ceiling?.56:.85});
+  material.customProgramCacheKey=()=>ceiling?'theatre-ceiling':'theatre-wall';
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 vFinishPosition;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>','vFinishPosition=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+    const shading=ceiling?
+      `vec2 grid=abs(fract(vFinishPosition.xz/vec2(2.4,1.2))-.5);
+       vec2 aa=fwidth(grid)*.9;
+       vec2 joint=smoothstep(.499-aa,.5+aa,grid);
+       diffuseColor.rgb*=1.-.085*max(joint.x,joint.y);
+       vec2 distanceToWall=min(vFinishPosition.xz-vec2(.065,-10.54),vec2(10.54,-3.6)-vFinishPosition.xz);
+       diffuseColor.rgb*=mix(.78,1.,smoothstep(0.,.32,min(distanceToWall.x,distanceToWall.y)));`:
+      `float edge=min(vFinishPosition.y,3.3-vFinishPosition.y);
+       diffuseColor.rgb*=mix(.73,1.,smoothstep(0.,.35,edge));`;
+    shader.fragmentShader='varying vec3 vFinishPosition;\n'+shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+shading);
+  };
+  return material;
+}
 export function theatreInterior(elements,objects) {
-  const mat=(color,roughness,metalness=0,extra={})=>new T.MeshStandardMaterial({color,roughness,metalness,...extra});
-  const walnut=mat(0xffffff,.38,0,{map:finishTexture(true)}),terrazzo=mat(0xffffff,.32,0,{map:finishTexture(false)});
-  const brass=mat(0xb59355,.3,.58),leather=mat(0xa16039,.54),ivory=mat(0xf1dfc8,.78);
-  const opal=mat(0xffefd7,.35,0,{emissive:0xffd5a0,emissiveIntensity:.7});
+  const {walnut,leather,terrazzo,brass}=theatreMaterials();
+  const ivory=plaster(false),ceilingFinish=plaster(true);
+  attachFloorLight(terrazzo);
+  attachFloorReflection(terrazzo);
+  const handleMat=new T.MeshStandardMaterial({color:0x665145,roughness:.31,metalness:.65});
+  const doorMat=new T.MeshStandardMaterial({color:0x564236,roughness:.58});
+  const espressoBody=new T.MeshStandardMaterial({color:0x493f3b,metalness:.63,roughness:.25});
+  const ceramic=new T.MeshPhysicalMaterial({color:0xfff1de,roughness:.21,clearcoat:.6});
+  const bezel=new T.MeshStandardMaterial({color:0x201e1c,roughness:.42});
+  const screen=new T.MeshPhysicalMaterial({color:0x202723,roughness:.22,clearcoat:.85});
   const switches=[];
   function replace(mesh,material){
     const source=mesh.material,geometry=mesh.geometry,styled=material.map?mappedGeometry(mesh):geometry;
@@ -49,48 +55,52 @@ export function theatreInterior(elements,objects) {
     switches.push(on=>group.visible=on);return group;
   }
   function add(parent,geo,m,x,y,z){
-    const mesh=new T.Mesh(geo,m);mesh.position.set(x,y,z);parent.add(mesh);mesh.receiveShadow=true;return mesh;
+    const mesh=new T.Mesh(geo,m);mesh.position.set(x,y,z);parent.add(mesh);mesh.receiveShadow=true;mesh.castShadow=!m.transparent;return mesh;
   }
+  const helpers={extras,replace,add,switches,walnut,brass,leather};
   const floorId='design.interior-001';
   for(const e of elements){
     const root=objects.get(e.id),s=e.geometry,first=root.children[0];
     if(e.id===floorId){
       replace(first,terrazzo);
       const group=extras(root);
-      for(const [x0,x1,z] of [[1.1,8.9,-8.7],[1.1,5.6,-6.8]]){
-        add(group,new T.CylinderGeometry(.016,.016,x1-x0,12),brass,(x1+x0)/2,3.01,z).rotation.z=Math.PI/2;
-        for(let i=0;i<4;i++){
-          const x=x0+(x1-x0)*i/3;
-          if(i===0||i===3)add(group,new T.CylinderGeometry(.012,.012,.29,12),brass,x,3.155,z);
-          add(group,new T.CylinderGeometry(.014,.014,.16,12),brass,x,2.93,z);
-          add(group,new T.SphereGeometry(.12,24,16),opal,x,2.74,z);
+      lightHall(group,add,brass);
+      // A room-sized ceiling finish follows the exact hall boundary.
+      const ceiling=first.clone();ceiling.geometry=first.geometry;ceiling.material=ceilingFinish;
+      ceiling.position.y+=3.29;group.add(ceiling);
+    }else if((e.layer==='ar.walls.inner'&&s.center?.[2]<-3.75 || e.layer==='ar.partitions'&&s.center?.[2]<-3.26)&&first?.isMesh)replace(first,ivory);
+    else if(s.kind==='espresso'){
+      replace(first,espressoBody);
+      const group=extras(root),[w,h,d]=s.size;
+      const cupProfile=[[.022,0],[.023,.008],[.033,.043],[.034,.047],[.031,.048],[.030,.043],[.020,.006]];
+      const cup=new T.LatheGeometry(cupProfile.map(([x,y])=>new T.Vector2(x,y)),28);
+      for(const row of [-1,1])for(let i=0;i<5;i++){
+        const x=(i-2)*.092,z=-d*.14+row*.046;
+        add(group,cup,ceramic,x,h/2+.002,z);
+        const ear=add(group,new T.TorusGeometry(.012,.0028,8,18),ceramic,x+.031,h/2+.03,z);
+        ear.rotation.y=.35*row;
+      }
+      add(group,new T.BoxGeometry(w*.96,.011,.013),brass,0,h*.40,d*.22);
+    }
+    else if(e.catalogId==='equipment.D24'){
+      replace(first,bezel);
+      const [w,h,d]=s.size,group=extras(root);
+      add(group,new T.BoxGeometry(w*.94,h*.65,.003),screen,0,h*.12,d*.102);
+    }
+    else if(e.layer==='ar.doors'&&e.material==='door'){
+      const leaf=root.children.find(c=>c.isGroup||(!c.isMesh&&c.children.length));
+      if(leaf?.children[0]?.isMesh){
+        replace(leaf.children[0],doorMat);
+        const hardware=extras(leaf),x=s.doorWidth-.088;
+        for(const side of [-1,1]){
+          const rose=add(hardware,new T.CylinderGeometry(.025,.025,.009,20),handleMat,x,1.02,side*.018);
+          rose.rotation.x=Math.PI/2;
+          add(hardware,new T.BoxGeometry(.115,.016,.027),handleMat,x-.05,1.02,side*.04);
         }
       }
-      // A room-sized ceiling finish follows the exact hall boundary.
-      const ceiling=first.clone();ceiling.geometry=first.geometry;ceiling.material=ivory;
-      ceiling.position.y+=3.29;group.add(ceiling);
-    }else if(e.layer==='ar.walls.inner'&&s.center?.[2]<-3.75&&first?.isMesh)replace(first,ivory);
-    else if(e.id.startsWith('tx-dining-'))replace(first,walnut);
-    else if(s.kind==='chair'&&s.center[2]<-3.75&&s.center[2]>-10.535&&s.center[0]>0&&s.center[0]<10.535){
-      const [w,h,d]=s.size,group=extras(root),seat=Math.min(.46,h*.55)-h/2;
-      const cushion=add(group,new T.SphereGeometry(1,32,16),leather,0,seat,0);
-      cushion.scale.set(w*.49,.052,d*.46);
-      const shell=new T.Shape();
-      shell.absellipse(0,0,w*.5,d*.48,0,Math.PI,false);
-      shell.absellipse(0,0,w*.5-.035,d*.48-.035,Math.PI,0,true);shell.closePath();
-      const back=add(group,new T.ExtrudeGeometry(shell,{depth:h/2-seat-.10,bevelSize:.014,bevelThickness:.014,bevelSegments:3,curveSegments:20}),leather,0,h/2-.022,0);
-      back.rotation.x=Math.PI/2;
-      const originals=root.children.slice(0,2);switches.push(on=>originals.forEach(m=>m.visible=!on));
-    }else if(/^equipment\.D[1-6]$/.test(e.catalogId)){
-      replace(first,walnut);
-      const group=extras(root),[w,h,d]=s.size;
-      if(s.kind==='corner_display'){
-        const band=first.clone();band.material=brass;band.scale.y=.1;group.add(band);
-      }else{
-        if(e.catalogId==='equipment.D4')add(group,new T.BoxGeometry(w*.99,h*.92,d*.97),walnut,0,-h*.035,0);
-        add(group,new T.BoxGeometry(w+.002,.059,d+.002),brass,0,-h/2+.033,0);
-      }
     }
+    else if(/^equipment\.D[1-6]$/.test(e.catalogId))styleCase(e,root,helpers);
+    else styleFurniture(e,root,helpers);
   }
   return enabled=>switches.forEach(fn=>fn(enabled));
 }
